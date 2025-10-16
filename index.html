@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>倖存者小遊戲</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background-color: #1a1a1a;
+            color: #f0f0f0;
+            font-family: 'Inter', 'Noto Sans TC', sans-serif;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+        }
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            max-width: 1200px;
+            max-height: 800px;
+            box-shadow: 0 0 20px rgba(0, 255, 255, 0.5);
+            border: 2px solid rgba(0, 255, 255, 0.7);
+            background-color: #000;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            background-color: #0a0a0a;
+        }
+        .ui-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 10;
+        }
+        .bar-container {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 80%;
+            max-width: 600px;
+        }
+        .bar {
+            height: 20px;
+            border-radius: 10px;
+            transition: width 0.2s ease-in-out;
+            box-shadow: 0 0 5px rgba(255, 255, 255, 0.5);
+        }
+        #hp-bar-bg { background-color: #444; border: 2px solid #ff4444; }
+        #hp-bar { background: linear-gradient(90deg, #ff4444, #ff8888); }
+        #xp-bar-bg { background-color: #444; border: 2px solid #44aaff; margin-top: 8px; }
+        #xp-bar { background: linear-gradient(90deg, #44aaff, #88ddff); }
+
+        .game-info {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            font-size: 1.5rem;
+            text-shadow: 0 0 5px #0ff;
+        }
+        .modal {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.8);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            z-index: 20;
+            padding: 20px;
+            box-sizing: border-box;
+            text-align: center;
+        }
+        .modal-content {
+            background-color: #111;
+            padding: 30px;
+            border-radius: 15px;
+            border: 2px solid #0ff;
+            box-shadow: 0 0 20px #0ff;
+            max-width: 90%;
+        }
+        .upgrade-card {
+            background-color: #222;
+            border: 2px solid #555;
+            border-radius: 10px;
+            padding: 20px;
+            margin: 10px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            width: 250px;
+        }
+        .upgrade-card:hover {
+            border-color: #0ff;
+            transform: scale(1.05);
+            box-shadow: 0 0 15px #0ff;
+        }
+        button {
+            background: linear-gradient(45deg, #0aa, #0ff);
+            color: #000;
+            font-weight: bold;
+            padding: 15px 30px;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            font-size: 1.2rem;
+            transition: all 0.2s ease;
+            margin-top: 20px;
+        }
+        button:hover {
+            transform: scale(1.1);
+            box-shadow: 0 0 20px #0ff;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <canvas id="game-canvas"></canvas>
+    
+    <!-- 遊戲 UI 介面 -->
+    <div class="ui-overlay">
+        <div class="game-info">
+            <div id="timer">時間: 00:00</div>
+            <div id="level-display">等級: 1</div>
+            <div id="kill-count">擊殺: 0</div>
+        </div>
+
+        <div class="bar-container">
+            <div id="hp-bar-bg" class="bar"><div id="hp-bar" class="bar" style="width: 100%;"></div></div>
+            <div id="xp-bar-bg" class="bar"><div id="xp-bar" class="bar" style="width: 0%;"></div></div>
+        </div>
+    </div>
+
+    <!-- 彈出視窗 -->
+    <div id="start-modal" class="modal">
+        <div class="modal-content">
+            <h1 class="text-4xl font-bold mb-4 text-cyan-300">午夜倖存者</h1>
+            <p class="mb-2">在無盡的敵人圍攻下盡可能地生存下去。</p>
+            <p class="mb-6">使用 <kbd class="px-2 py-1.5 text-xs font-semibold text-gray-800 bg-gray-100 border border-gray-200 rounded-lg">WASD</kbd> 或 <kbd class="px-2 py-1.5 text-xs font-semibold text-gray-800 bg-gray-100 border border-gray-200 rounded-lg">方向鍵</kbd> 移動。</p>
+            <button id="start-button">開始遊戲</button>
+        </div>
+    </div>
+
+    <div id="levelup-modal" class="modal hidden">
+        <div class="modal-content">
+            <h2 class="text-3xl font-bold mb-6 text-cyan-300">等級提升！選擇一個強化項目：</h2>
+            <div id="upgrade-options" class="flex flex-col md:flex-row justify-center items-center">
+                <!-- 升級選項會動態生成於此 -->
+            </div>
+        </div>
+    </div>
+
+    <div id="gameover-modal" class="modal hidden">
+        <div class="modal-content">
+            <h2 class="text-4xl font-bold mb-4 text-red-500">遊戲結束</h2>
+            <p id="final-score" class="text-xl mb-6">你存活了 00:00</p>
+            <button id="restart-button">重新開始</button>
+        </div>
+    </div>
+</div>
+
+<script>
+// <!-- 遊戲設定與初始化 -->
+const canvas = document.getElementById('game-canvas');
+const ctx = canvas.getContext('2d');
+const gameContainer = document.getElementById('game-container');
+
+// UI 元素
+const hpBar = document.getElementById('hp-bar');
+const xpBar = document.getElementById('xp-bar');
+const timerDisplay = document.getElementById('timer');
+const levelDisplay = document.getElementById('level-display');
+const killCountDisplay = document.getElementById('kill-count');
+const startModal = document.getElementById('start-modal');
+const levelupModal = document.getElementById('levelup-modal');
+const gameoverModal = document.getElementById('gameover-modal');
+const upgradeOptionsContainer = document.getElementById('upgrade-options');
+const startButton = document.getElementById('start-button');
+const restartButton = document.getElementById('restart-button');
+const finalScoreDisplay = document.getElementById('final-score');
+
+let gameWidth, gameHeight;
+
+function resizeCanvas() {
+    gameWidth = gameContainer.clientWidth;
+    gameHeight = gameContainer.clientHeight;
+    canvas.width = gameWidth;
+    canvas.height = gameHeight;
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+// <!-- 遊戲狀態與物件 -->
+let player, enemies, projectiles, xpGems, keys;
+let gameState = 'start'; // 'start', 'playing', 'levelup', 'gameover'
+let gameTimer = 0;
+let lastTime = 0;
+let spawnTimer = 0;
+let killCount = 0;
+
+let playerStats;
+
+const originalPlayerStats = {
+    baseHp: 100,
+    baseSpeed: 250,
+    baseDamage: 10,
+    baseAttackSpeed: 0.5,
+    projectileSpeed: 400,
+    projectileCount: 1,
+    magnetRange: 100,
+    xpMultiplier: 1.0,
+    satellites: {
+        count: 0,
+        distance: 60,
+        speed: 2, // radians per second
+        damage: 15,
+        radius: 8,
+    },
+};
+
+function initGame() {
+    playerStats = JSON.parse(JSON.stringify(originalPlayerStats));
+
+    player = {
+        x: gameWidth / 2,
+        y: gameHeight / 2,
+        radius: 15,
+        hp: playerStats.baseHp,
+        maxHp: playerStats.baseHp,
+        speed: playerStats.baseSpeed,
+        xp: 0,
+        level: 1,
+        xpToNextLevel: 10,
+        attackCooldown: 1 / playerStats.baseAttackSpeed,
+        attackTimer: 0,
+        invincible: false,
+        invincibleTimer: 0,
+        satelliteAngle: 0,
+    };
+    keys = { w: false, a: false, s: false, d: false, ArrowUp: false, ArrowLeft: false, ArrowDown: false, ArrowRight: false };
+    enemies = [];
+    projectiles = [];
+    xpGems = [];
+    gameTimer = 0;
+    spawnTimer = 0;
+    killCount = 0;
+    gameState = 'playing';
+
+    updateUI();
+}
+
+// <!-- 等級提升與升級系統 -->
+const allUpgrades = [
+    { id: 'hp', name: '活力強化', description: '最大生命值 +20', apply: () => player.maxHp += 20 },
+    { id: 'speed', name: '迅捷步伐', description: '移動速度 +10%', apply: () => player.speed *= 1.10 },
+    { id: 'damage', name: '強力彈藥', description: '傷害 +5', apply: () => playerStats.baseDamage += 5 },
+    { id: 'attack_speed', name: '高速射擊', description: '攻擊速度 +15%', apply: () => player.attackCooldown *= 0.85 },
+    { id: 'projectile_count', name: '多重射擊', description: '投射物數量 +1', apply: () => playerStats.projectileCount += 1 },
+    { id: 'magnet', name: '經驗磁鐵', description: '拾取範圍 +20%', apply: () => playerStats.magnetRange *= 1.20 },
+    { 
+        id: 'satellite', 
+        name: '守護衛星', 
+        description: '獲得環繞衛星。再次升級可增加數量或威力。', 
+        apply: () => {
+            if (playerStats.satellites.count === 0) {
+                playerStats.satellites.count = 1;
+            } else if (playerStats.satellites.count < 6) {
+                playerStats.satellites.count++;
+                playerStats.satellites.damage = Math.ceil(playerStats.satellites.damage * 1.1);
+            } else {
+                playerStats.satellites.damage = Math.ceil(playerStats.satellites.damage * 1.25);
+                playerStats.satellites.speed *= 1.15;
+            }
+        } 
+    },
+];
+
+function levelUp() {
+    gameState = 'levelup';
+    levelupModal.classList.remove('hidden');
+    upgradeOptionsContainer.innerHTML = '';
+    
+    const availableUpgrades = [...allUpgrades];
+    for (let i = 0; i < 3; i++) {
+        if (availableUpgrades.length === 0) break;
+        const randomIndex = Math.floor(Math.random() * availableUpgrades.length);
+        const upgrade = availableUpgrades.splice(randomIndex, 1)[0];
+        
+        const card = document.createElement('div');
+        card.className = 'upgrade-card';
+        card.innerHTML = `<h3 class="text-xl font-bold text-cyan-300">${upgrade.name}</h3><p>${upgrade.description}</p>`;
+        card.onclick = () => chooseUpgrade(upgrade);
+        upgradeOptionsContainer.appendChild(card);
+    }
+}
+
+function chooseUpgrade(upgrade) {
+    upgrade.apply();
+    levelupModal.classList.add('hidden');
+    gameState = 'playing';
+    player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.25); 
+    requestAnimationFrame(gameLoop);
+}
+
+// <!-- 遊戲主迴圈 -->
+function gameLoop(timestamp) {
+    if (gameState === 'gameover' || gameState === 'levelup') return;
+
+    const deltaTime = (timestamp - lastTime) / 1000 || 0;
+    lastTime = timestamp;
+
+    if (gameState === 'playing') {
+        update(deltaTime);
+    }
+    draw();
+    requestAnimationFrame(gameLoop);
+}
+
+// <!-- 更新邏輯 -->
+function update(dt) {
+    gameTimer += dt;
+    spawnTimer += dt;
+
+    updatePlayer(dt);
+
+    if (playerStats.satellites.count > 0) {
+        player.satelliteAngle += playerStats.satellites.speed * dt;
+    }
+
+    if (spawnTimer > getSpawnInterval()) {
+        spawnEnemy();
+        spawnTimer = 0;
+    }
+
+    projectiles.forEach((p, i) => {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.lifetime -= dt;
+        if (p.lifetime <= 0) projectiles.splice(i, 1);
+    });
+    
+    enemies.forEach(e => {
+        const angle = Math.atan2(player.y - e.y, player.x - e.x);
+        e.x += Math.cos(angle) * e.speed * dt;
+        e.y += Math.sin(angle) * e.speed * dt;
+        if (e.satelliteHitCooldown > 0) {
+            e.satelliteHitCooldown -= dt;
+        }
+    });
+
+    xpGems.forEach(gem => {
+        const dist = Math.hypot(player.x - gem.x, player.y - gem.y);
+        if (dist < playerStats.magnetRange) {
+            const angle = Math.atan2(player.y - gem.y, player.x - gem.x);
+            gem.x += Math.cos(angle) * 300 * dt;
+            gem.y += Math.sin(angle) * 300 * dt;
+        }
+    });
+
+    handleCollisions();
+
+    if (player.xp >= player.xpToNextLevel) {
+        player.xp -= player.xpToNextLevel;
+        player.level++;
+        player.xpToNextLevel = Math.floor(player.xpToNextLevel * 1.5);
+        levelUp();
+    }
+
+    updateUI();
+}
+
+function getSpawnInterval() {
+    return Math.max(0.1, 3 - gameTimer / 20);
+}
+
+function getEnemyStats() {
+    const baseHp = 10 + Math.floor(gameTimer / 10) * 5;
+    const baseSpeed = 80 + Math.floor(gameTimer / 15) * 10;
+    const isElite = Math.random() < 0.1 + gameTimer / 300;
+    return {
+        hp: isElite ? baseHp * 3 : baseHp,
+        speed: isElite ? baseSpeed * 0.8 : baseSpeed,
+        radius: isElite ? 20 : 12,
+        damage: isElite ? 20 : 10,
+        color: isElite ? 'purple' : 'red',
+        xpValue: isElite ? 10 : 2,
+        satelliteHitCooldown: 0,
+    };
+}
+
+
+// <!-- 繪圖邏輯 -->
+function draw() {
+    ctx.clearRect(0, 0, gameWidth, gameHeight);
+
+    xpGems.forEach(gem => {
+        ctx.fillStyle = 'cyan';
+        ctx.beginPath();
+        ctx.arc(gem.x, gem.y, gem.radius, 0, Math.PI * 2);
+        ctx.fill();
+    });
+
+    ctx.fillStyle = player.invincible ? 'rgba(255, 255, 255, 0.5)' : 'white';
+    ctx.beginPath();
+    ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (playerStats.satellites.count > 0) {
+        const angleStep = (Math.PI * 2) / playerStats.satellites.count;
+        for (let i = 0; i < playerStats.satellites.count; i++) {
+            const angle = player.satelliteAngle + i * angleStep;
+            const satX = player.x + Math.cos(angle) * playerStats.satellites.distance;
+            const satY = player.y + Math.sin(angle) * playerStats.satellites.distance;
+            
+            ctx.fillStyle = 'orange';
+            ctx.beginPath();
+            ctx.arc(satX, satY, playerStats.satellites.radius, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+
+    enemies.forEach(e => {
+        ctx.fillStyle = e.color;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
+        ctx.fill();
+    });
+
+    projectiles.forEach(p => {
+        ctx.fillStyle = 'yellow';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+        ctx.fill();
+    });
+}
+
+// <!-- 玩家控制與邏輯 -->
+function updatePlayer(dt) {
+    let moveX = 0;
+    let moveY = 0;
+    if (keys.w || keys.ArrowUp) moveY -= 1;
+    if (keys.s || keys.ArrowDown) moveY += 1;
+    if (keys.a || keys.ArrowLeft) moveX -= 1;
+    if (keys.d || keys.ArrowRight) moveX += 1;
+
+    if (moveX !== 0 || moveY !== 0) {
+        const magnitude = Math.sqrt(moveX * moveX + moveY * moveY);
+        moveX /= magnitude;
+        moveY /= magnitude;
+        player.x += moveX * player.speed * dt;
+        player.y += moveY * player.speed * dt;
+    }
+    
+    player.x = Math.max(player.radius, Math.min(gameWidth - player.radius, player.x));
+    player.y = Math.max(player.radius, Math.min(gameHeight - player.radius, player.y));
+    
+    player.attackTimer += dt;
+    if (player.attackTimer >= player.attackCooldown) {
+        player.attackTimer = 0;
+        fireProjectile();
+    }
+    
+    if (player.invincible) {
+        player.invincibleTimer -= dt;
+        if (player.invincibleTimer <= 0) {
+            player.invincible = false;
+        }
+    }
+}
+
+function fireProjectile() {
+    if (enemies.length === 0) return;
+    let closestEnemy = null;
+    let minDistance = Infinity;
+    enemies.forEach(enemy => {
+        const distance = Math.hypot(player.x - enemy.x, player.y - enemy.y);
+        if (distance < minDistance) {
+            minDistance = distance;
+            closestEnemy = enemy;
+        }
+    });
+
+    if (closestEnemy) {
+        const angle = Math.atan2(closestEnemy.y - player.y, closestEnemy.x - player.x);
+        const spread = Math.PI / 12;
+        const startAngle = angle - (spread * (playerStats.projectileCount - 1)) / 2;
+
+        // 根據遊戲時間增加傷害和大小
+        const timeBonusDamage = Math.floor(gameTimer / 20); // 每 20 秒 +1 傷害
+        const finalDamage = playerStats.baseDamage + timeBonusDamage;
+        const timeBonusRadius = Math.min(5, Math.floor(gameTimer / 30)); // 每 30 秒半徑 +1，最多 +5
+        const finalRadius = 5 + timeBonusRadius;
+
+        for (let i = 0; i < playerStats.projectileCount; i++) {
+            const currentAngle = startAngle + i * spread;
+            projectiles.push({
+                x: player.x,
+                y: player.y,
+                radius: finalRadius,
+                vx: Math.cos(currentAngle) * playerStats.projectileSpeed,
+                vy: Math.sin(currentAngle) * playerStats.projectileSpeed,
+                damage: finalDamage,
+                lifetime: 2,
+            });
+        }
+    }
+}
+
+function takeDamage(amount) {
+    if (player.invincible) return;
+    player.hp -= amount;
+    player.invincible = true;
+    player.invincibleTimer = 1;
+    if (player.hp <= 0) {
+        player.hp = 0;
+        gameOver();
+    }
+}
+
+function gainXP(amount) {
+    player.xp += amount * playerStats.xpMultiplier;
+}
+
+// <!-- 敵人邏輯 -->
+function spawnEnemy() {
+    const side = Math.floor(Math.random() * 4);
+    let x, y;
+    if (side === 0) { x = Math.random() * gameWidth; y = -20; } 
+    else if (side === 1) { x = gameWidth + 20; y = Math.random() * gameHeight; }
+    else if (side === 2) { x = Math.random() * gameWidth; y = gameHeight + 20; }
+    else { x = -20; y = Math.random() * gameHeight; }
+    const stats = getEnemyStats();
+    enemies.push({ x, y, ...stats });
+}
+
+// <!-- 碰撞檢測 -->
+function handleCollisions() {
+    // 投射物 vs 敵人
+    for (let pi = projectiles.length - 1; pi >= 0; pi--) {
+        const p = projectiles[pi];
+        for (let ei = enemies.length - 1; ei >= 0; ei--) {
+            const e = enemies[ei];
+            if (!p || !e) continue;
+            if (Math.hypot(p.x - e.x, p.y - e.y) < p.radius + e.radius) {
+                e.hp -= p.damage;
+                projectiles.splice(pi, 1);
+                if (e.hp <= 0) {
+                    xpGems.push({x: e.x, y: e.y, radius: 5, value: e.xpValue});
+                    killCount++;
+                    enemies.splice(ei, 1);
+                }
+                break;
+            }
+        }
+    }
+
+    // 衛星 vs 敵人
+    if (playerStats.satellites.count > 0) {
+        const angleStep = (Math.PI * 2) / playerStats.satellites.count;
+        for (let ei = enemies.length - 1; ei >= 0; ei--) {
+            const e = enemies[ei];
+            if (!e || e.satelliteHitCooldown > 0) continue;
+            for (let i = 0; i < playerStats.satellites.count; i++) {
+                const angle = player.satelliteAngle + i * angleStep;
+                const satX = player.x + Math.cos(angle) * playerStats.satellites.distance;
+                const satY = player.y + Math.sin(angle) * playerStats.satellites.distance;
+                if (Math.hypot(satX - e.x, satY - e.y) < playerStats.satellites.radius + e.radius) {
+                    e.hp -= playerStats.satellites.damage;
+                    e.satelliteHitCooldown = 0.5; // 0.5秒內對衛星傷害免疫
+                    if (e.hp <= 0) {
+                        xpGems.push({x: e.x, y: e.y, radius: 5, value: e.xpValue});
+                        killCount++;
+                        enemies.splice(ei, 1);
+                    }
+                    break; // 此敵人已被衛星擊中，檢查下一個敵人
+                }
+            }
+        }
+    }
+
+    // 敵人 vs 玩家
+    enemies.forEach(e => {
+        if (Math.hypot(player.x - e.x, player.y - e.y) < player.radius + e.radius) {
+            takeDamage(e.damage);
+        }
+    });
+
+    // 玩家 vs 經驗寶石
+    for (let i = xpGems.length - 1; i >= 0; i--) {
+        const gem = xpGems[i];
+        if (Math.hypot(player.x - gem.x, player.y - gem.y) < player.radius + gem.radius) {
+            gainXP(gem.value);
+            xpGems.splice(i, 1);
+        }
+    }
+}
+
+// <!-- UI 更新與遊戲狀態管理 -->
+function updateUI() {
+    hpBar.style.width = `${(player.hp / player.maxHp) * 100}%`;
+    xpBar.style.width = `${(player.xp / player.xpToNextLevel) * 100}%`;
+    levelDisplay.textContent = `等級: ${player.level}`;
+    const minutes = Math.floor(gameTimer / 60).toString().padStart(2, '0');
+    const seconds = Math.floor(gameTimer % 60).toString().padStart(2, '0');
+    timerDisplay.textContent = `時間: ${minutes}:${seconds}`;
+    killCountDisplay.textContent = `擊殺: ${killCount}`;
+}
+
+function gameOver() {
+    gameState = 'gameover';
+    gameoverModal.classList.remove('hidden');
+    const minutes = Math.floor(gameTimer / 60).toString().padStart(2, '0');
+    const seconds = Math.floor(gameTimer % 60).toString().padStart(2, '0');
+    finalScoreDisplay.textContent = `你存活了 ${minutes}:${seconds}，擊殺了 ${killCount} 個敵人。`;
+}
+
+// <!-- 事件監聽 -->
+window.addEventListener('keydown', e => { if (keys.hasOwnProperty(e.key)) keys[e.key] = true; });
+window.addEventListener('keyup', e => { if (keys.hasOwnProperty(e.key)) keys[e.key] = false; });
+startButton.addEventListener('click', () => {
+    startModal.classList.add('hidden');
+    initGame();
+    lastTime = performance.now();
+    gameLoop(lastTime);
+});
+restartButton.addEventListener('click', () => {
+    gameoverModal.classList.add('hidden');
+    initGame();
+    lastTime = performance.now();
+    gameLoop(lastTime);
+});
+
+</script>
+</body>
+</html>
+
